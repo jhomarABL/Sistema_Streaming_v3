@@ -1,7 +1,6 @@
-
-const fs = require('fs');
-const path = require('path');
-const Media = require('../models/mediaModel');
+const fs = require("fs");
+const path = require("path");
+const Media = require("../models/mediaModel");
 
 async function listMovies(req, res) {
   try {
@@ -9,7 +8,7 @@ async function listMovies(req, res) {
     return res.json(movies);
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ message: 'Error obteniendo películas' });
+    return res.status(500).json({ message: "Error obteniendo películas" });
   }
 }
 
@@ -19,18 +18,34 @@ async function listSeries(req, res) {
     return res.json(series);
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ message: 'Error obteniendo series' });
+    return res.status(500).json({ message: "Error obteniendo series" });
   }
 }
 
 async function getMovie(req, res) {
   try {
-    const movie = await Media.getMovieById(req.params.id);
-    if (!movie) return res.status(404).json({ message: 'Película no encontrada' });
+    const movie = await Media.getMovieById(req.params.id, req.user?.id_usuario);
+    if (!movie)
+      return res.status(404).json({ message: "Película no encontrada" });
     return res.json(movie);
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ message: 'Error obteniendo película' });
+    return res.status(500).json({ message: "Error obteniendo película" });
+  }
+}
+
+async function getEpisode(req, res) {
+  try {
+    const episode = await Media.getEpisodeById(
+      req.params.id,
+      req.user?.id_usuario,
+    );
+    if (!episode)
+      return res.status(404).json({ message: "Episodio no encontrado" });
+    return res.json(episode);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: "Error obteniendo episodio" });
   }
 }
 
@@ -40,36 +55,36 @@ async function getSeriesEpisodes(req, res) {
     return res.json(episodes);
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ message: 'Error obteniendo episodios' });
+    return res.status(500).json({ message: "Error obteniendo episodios" });
   }
 }
 
 function streamFile(filePath, req, res) {
   const fullPath = path.resolve(filePath);
   if (!fs.existsSync(fullPath)) {
-    return res.status(404).json({ message: 'Archivo no encontrado' });
+    return res.status(404).json({ message: "Archivo no encontrado" });
   }
   const stat = fs.statSync(fullPath);
   const fileSize = stat.size;
   const range = req.headers.range;
   if (range) {
-    const parts = range.replace(/bytes=/, '').split('-');
+    const parts = range.replace(/bytes=/, "").split("-");
     const start = parseInt(parts[0], 10);
     const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
     const chunkSize = end - start + 1;
     const file = fs.createReadStream(fullPath, { start, end });
     const head = {
-      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-      'Accept-Ranges': 'bytes',
-      'Content-Length': chunkSize,
-      'Content-Type': 'video/mp4',
+      "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+      "Accept-Ranges": "bytes",
+      "Content-Length": chunkSize,
+      "Content-Type": "video/mp4",
     };
     res.writeHead(206, head);
     file.pipe(res);
   } else {
     const head = {
-      'Content-Length': fileSize,
-      'Content-Type': 'video/mp4',
+      "Content-Length": fileSize,
+      "Content-Type": "video/mp4",
     };
     res.writeHead(200, head);
     fs.createReadStream(fullPath).pipe(res);
@@ -80,12 +95,12 @@ async function streamMovie(req, res) {
   try {
     const movie = await Media.getMovieById(req.params.id);
     if (!movie || !movie.url_video) {
-      return res.status(404).json({ message: 'URL de video no configurada' });
+      return res.status(404).json({ message: "URL de video no configurada" });
     }
     return streamFile(movie.url_video, req, res);
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ message: 'Error en streaming' });
+    return res.status(500).json({ message: "Error en streaming" });
   }
 }
 
@@ -93,12 +108,61 @@ async function streamEpisode(req, res) {
   try {
     const ep = await Media.getEpisodeById(req.params.id);
     if (!ep || !ep.url_video) {
-      return res.status(404).json({ message: 'URL de video no configurada' });
+      return res.status(404).json({ message: "URL de video no configurada" });
     }
     return streamFile(ep.url_video, req, res);
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ message: 'Error en streaming' });
+    return res.status(500).json({ message: "Error en streaming" });
+  }
+}
+
+async function rateMovie(req, res) {
+  try {
+    const puntuacion = Number(req.body?.puntuacion);
+    if (!Number.isInteger(puntuacion) || puntuacion < 1 || puntuacion > 5) {
+      return res
+        .status(400)
+        .json({ message: "La calificación debe estar entre 1 y 5" });
+    }
+
+    await Media.saveMovieRating({
+      userId: req.user.id_usuario,
+      movieId: req.params.id,
+      puntuacion,
+    });
+
+    const movie = await Media.getMovieById(req.params.id, req.user.id_usuario);
+    return res.json(movie);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: "Error guardando calificación" });
+  }
+}
+
+async function rateEpisode(req, res) {
+  try {
+    const puntuacion = Number(req.body?.puntuacion);
+    if (!Number.isInteger(puntuacion) || puntuacion < 1 || puntuacion > 5) {
+      return res
+        .status(400)
+        .json({ message: "La calificación debe estar entre 1 y 5" });
+    }
+
+    await Media.saveEpisodeRating({
+      userId: req.user.id_usuario,
+      episodeId: req.params.id,
+      puntuacion,
+    });
+
+    const episode = await Media.getEpisodeById(
+      req.params.id,
+      req.user.id_usuario,
+    );
+    return res.json(episode);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: "Error guardando calificación" });
   }
 }
 
@@ -106,7 +170,10 @@ module.exports = {
   listMovies,
   listSeries,
   getMovie,
+  getEpisode,
   getSeriesEpisodes,
   streamMovie,
   streamEpisode,
+  rateMovie,
+  rateEpisode,
 };
